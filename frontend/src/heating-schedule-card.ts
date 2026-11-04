@@ -31,6 +31,7 @@ import {
   weeksEqual,
 } from "./model";
 import { describeSuggestion, markerOf, type Suggestion } from "./suggestions";
+import { define } from "./define";
 
 // -- Home Assistant types (the subset used here) ------------------------------
 
@@ -1969,9 +1970,7 @@ export class HeatingScheduleCard extends LitElement {
   `;
 }
 
-if (!customElements.get("heating-schedule-card")) {
-  customElements.define("heating-schedule-card", HeatingScheduleCard);
-}
+define("heating-schedule-card", HeatingScheduleCard);
 
 /** Dashboard card: today's chart of one thermostat with its legend, read-only. */
 export class HeatingScheduleChartCard extends HeatingScheduleCard {
@@ -2014,9 +2013,7 @@ declare global {
   }
 }
 
-if (!customElements.get("heating-schedule-chart-card")) {
-  customElements.define("heating-schedule-chart-card", HeatingScheduleChartCard);
-}
+define("heating-schedule-chart-card", HeatingScheduleChartCard);
 
 window.customCards = window.customCards ?? [];
 if (!window.customCards.some((card) => card.type === "heating-schedule-chart-card")) {

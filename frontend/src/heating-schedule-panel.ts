@@ -4,6 +4,7 @@ import { property, state } from "lit/decorators.js";
 import type { Hass, ScheduleInfo, Vacation } from "./heating-schedule-card";
 import { strings, type Strings } from "./i18n";
 import { formatLeft, toLocalInput } from "./model";
+import { define } from "./define";
 
 interface Entry {
   entry_id: string;
@@ -758,9 +759,7 @@ export class HeatingSchedulePanel extends LitElement {
 }
 
 // Guarded: a stale and a new copy of the bundle may both load after an update.
-if (!customElements.get("heating-schedule-panel")) {
-  customElements.define("heating-schedule-panel", HeatingSchedulePanel);
-}
+define("heating-schedule-panel", HeatingSchedulePanel);
 
 declare global {
   interface HTMLElementTagNameMap {
