@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
 import hashlib
@@ -89,6 +90,21 @@ PROFILE_FIRST_UPDATE = 60  # seconds after start
 ANALYSIS_INTERVAL = timedelta(days=7)
 QUIET_AFTER_CHANGE = timedelta(days=14)
 ATTR_CURRENT_TEMPERATURE = "current_temperature"
+# A thermostat that reports its previous target this soon after the schedule set
+# a new one dropped the change (seen on Tuya-based Zigbee thermostats): set it again.
+REVERT_WINDOW = timedelta(seconds=60)
+MAX_REVERT_RETRIES = 2
+
+
+@dataclass
+class _RevertWatch:
+    """The last target set, watched for the thermostat falling back to the previous one."""
+
+    target: float
+    previous: float
+    until: datetime
+    retries: int  # times this target was already set again
+    confirmed: bool = False  # the thermostat reported the target
 
 
 class ScheduleController:
@@ -96,6 +112,8 @@ class ScheduleController:
 
     Only the target temperature is set; the HVAC mode is left to the user.
     A manual change holds until the next schedule point changes the target.
+    A thermostat that falls back to its previous target within a minute of a
+    change is not a manual change: the target is set again (twice at most).
     While the holiday mode is on, an enabled schedule holds its temperature
     instead (the schedule itself is kept), and those periods are left out of
     the statistics and the occupancy profile.
@@ -113,6 +131,7 @@ class ScheduleController:
         self._listeners: set[Callable[[], None]] = set()
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._pending_apply = False
+        self._revert_watch: _RevertWatch | None = None
         self._profile_lock = asyncio.Lock()
         self.slot: Slot | None = None
         self._effective_temp: float | None = None
@@ -349,6 +368,41 @@ class ScheduleController:
         if self._pending_apply and _available(new_state):
             _LOGGER.debug("%s is back, applying schedule", self.climate_entity)
             await self.async_apply()
+            return
+        if self._revert_watch and _available(new_state):
+            await self._async_check_revert(new_state)
+
+    async def _async_check_revert(self, state: State) -> None:
+        """Set the target again if the thermostat fell back to the previous one."""
+        watch = self._revert_watch
+        assert watch is not None
+        if dt_util.utcnow() > watch.until:
+            self._revert_watch = None
+            return
+        temp = state.attributes.get(ATTR_TEMPERATURE)
+        if temp == watch.target:
+            watch.confirmed = True  # keep watching: a revert may still come
+            return
+        if temp == watch.previous and not watch.confirmed:
+            return  # an update from before the thermostat took the new target
+        self._revert_watch = None
+        if temp != watch.previous:
+            return  # some other value: a manual change, which holds
+        if watch.retries >= MAX_REVERT_RETRIES or not self.enabled:
+            _LOGGER.warning(
+                "%s fell back to %s again after the schedule set %s; leaving it",
+                self.climate_entity,
+                watch.previous,
+                watch.target,
+            )
+            return
+        _LOGGER.warning(
+            "%s fell back to %s right after the schedule set %s; setting it again",
+            self.climate_entity,
+            watch.previous,
+            watch.target,
+        )
+        await self.async_apply(retries=watch.retries + 1)
 
     async def async_vacation_changed(self) -> None:
         """The holiday mode changed: show it, and set the new target at once."""
@@ -356,8 +410,9 @@ class ScheduleController:
         if self.enabled:
             await self.async_apply()
 
-    async def async_apply(self) -> None:
+    async def async_apply(self, retries: int = 0) -> None:
         """Set the effective target temperature on the thermostat."""
+        self._revert_watch = None
         temp = self.effective()
         self._effective_temp = temp
         if not self.enabled or temp is None:
@@ -369,9 +424,15 @@ class ScheduleController:
             return
         target = self._fit(temp, state)
         self._pending_apply = False
-        if state.attributes.get(ATTR_TEMPERATURE) == target:
+        previous = state.attributes.get(ATTR_TEMPERATURE)
+        if previous == target:
             return
         _LOGGER.debug("%s -> %s", self.climate_entity, target)
+        if previous is not None:
+            # Set before the call: the thermostat may confirm while it runs.
+            self._revert_watch = _RevertWatch(
+                target, previous, dt_util.utcnow() + REVERT_WINDOW, retries
+            )
         try:
             await self.hass.services.async_call(
                 CLIMATE_DOMAIN,
@@ -383,6 +444,7 @@ class ScheduleController:
         except HomeAssistantError as err:
             _LOGGER.warning("Setting %s to %s failed: %s", self.climate_entity, target, err)
             self._pending_apply = True
+            self._revert_watch = None
 
     @staticmethod
     def _fit(temp: float, state: State) -> float:

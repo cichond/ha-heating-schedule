@@ -7,7 +7,9 @@ read-only chart card for dashboards.
 - One config entry per thermostat (`climate.*`).
 - Each day of the week is a list of change points (`HH:MM` → temperature); the first is at 00:00.
 - The schedule sets **only the target temperature**. The HVAC mode (off/heat) is left to you.
-- A manual change holds until the next point that changes the temperature.
+- A manual change holds until the next point that changes the temperature. A thermostat that takes a new
+  target and falls back to the previous one within a minute (seen on Tuya-based Zigbee thermostats) is not a
+  manual change: the target is set again, twice at most, and a warning is logged.
 - Temperatures are rounded to the thermostat's `target_temp_step` and clamped to `min_temp`/`max_temp`.
 - If the thermostat is unavailable at a change point, the schedule is applied when it comes back.
 

@@ -242,3 +242,60 @@ async def test_vacation_skips_disabled_schedules(hass: HomeAssistant, setup) -> 
     await hass.async_block_till_done()
     assert calls == []
     assert entry.runtime_data.effective() == 18
+
+
+async def _set_office(hass: HomeAssistant, temp: float) -> None:
+    await hass.services.async_call(
+        DOMAIN,
+        "set_schedule",
+        {"entity_id": CLIMATE, "schedule": week([{"time": "00:00", "temp": temp}])},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+
+async def _report(hass: HomeAssistant, temp: float) -> None:
+    hass.states.async_set(CLIMATE, "off", {**ATTRS, "temperature": temp})
+    await hass.async_block_till_done()
+
+
+async def test_reverted_target_set_again(hass: HomeAssistant, setup) -> None:
+    _entry, calls = setup
+    await _set_office(hass, 21)
+    assert [c.data["temperature"] for c in calls] == [21]
+    await _report(hass, 21)  # thermostat took it...
+    await _report(hass, 18)  # ...and fell back to the previous target
+    assert [c.data["temperature"] for c in calls] == [21, 21]
+    await _report(hass, 21)
+    await _report(hass, 18)
+    assert [c.data["temperature"] for c in calls] == [21, 21, 21]
+    await _report(hass, 21)
+    await _report(hass, 18)  # retries used up: left as it is
+    assert [c.data["temperature"] for c in calls] == [21, 21, 21]
+
+
+async def test_stale_report_before_confirmation_ignored(hass: HomeAssistant, setup) -> None:
+    _entry, calls = setup
+    await _set_office(hass, 21)
+    await _report(hass, 18)  # an update from before the thermostat took 21
+    assert [c.data["temperature"] for c in calls] == [21]
+
+
+async def test_manual_change_after_schedule_holds(hass: HomeAssistant, setup) -> None:
+    _entry, calls = setup
+    await _set_office(hass, 21)
+    await _report(hass, 21)
+    await _report(hass, 23)  # manual change
+    await _report(hass, 18)
+    assert [c.data["temperature"] for c in calls] == [21]
+
+
+async def test_late_fallback_is_a_manual_change(
+    hass: HomeAssistant, setup, freezer: FrozenDateTimeFactory
+) -> None:
+    _entry, calls = setup
+    await _set_office(hass, 21)
+    await _report(hass, 21)
+    freezer.tick(timedelta(minutes=2))
+    await _report(hass, 18)
+    assert [c.data["temperature"] for c in calls] == [21]
