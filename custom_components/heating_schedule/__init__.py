@@ -27,6 +27,7 @@ from .const import (
     PANEL_URL,
 )
 from .controller import ScheduleController
+from .renames import async_follow_renames
 from .schedule import default_schedule
 from .services import async_register_services
 from .store import ScheduleStore
@@ -47,6 +48,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     store = ScheduleStore(hass)
     await store.async_load()
     hass.data[DOMAIN] = store
+    async_follow_renames(hass, store)
     vacation = VacationManager(hass, store)
     hass.data[DATA_VACATION] = vacation
     await vacation.async_start()
@@ -120,7 +122,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatingScheduleConfigEnt
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: HeatingScheduleConfigEntry) -> None:
-    """Presence options changed: rebuild the controller and entities."""
+    """Options or entity ids changed: rebuild the controller and entities."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 

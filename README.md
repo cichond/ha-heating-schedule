@@ -94,6 +94,8 @@ level, then rooms by name; thermostats without a floor last). Everything is conf
 - the cog on a card renames it, sets its presence entities and sensitivity band, or removes its schedule.
 
 Adding, renaming and changing presence apply immediately (the entry reloads); no restart is needed.
+When a thermostat or a presence entity gets a new entity ID in Home Assistant, its schedule, statistics
+and occupancy profile are kept; only dashboard cards that name the old ID need to be changed.
 These actions need an admin user. The same settings are also available under Settings → Devices &
 services → Heating Schedule.
 

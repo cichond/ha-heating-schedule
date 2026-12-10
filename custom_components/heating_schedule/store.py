@@ -60,6 +60,14 @@ class ScheduleStore:
         self._profiles[entry_id] = profile
         self._profile_store.async_delay_save(self._profiles_to_save, PROFILE_SAVE_DELAY)
 
+    def rename_profile_entity(self, entry_id: str, old: str, new: str) -> None:
+        """Keep the profile when one of its presence entities gets a new id."""
+        if (profile := self._profiles.get(entry_id)) is None:
+            return
+        entities = [new if e == old else e for e in profile.get("entities", [])]
+        self._profiles[entry_id] = {**profile, "entities": entities}
+        self._profile_store.async_delay_save(self._profiles_to_save, SAVE_DELAY)
+
     def remove_profile(self, entry_id: str) -> None:
         if self._profiles.pop(entry_id, None) is not None:
             self._profile_store.async_delay_save(self._profiles_to_save, SAVE_DELAY)
